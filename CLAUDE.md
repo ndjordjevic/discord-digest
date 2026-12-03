@@ -86,15 +86,20 @@ Server: ApolloTeam, ID 726870908568076380 → https://discord.com/channels/72687
 
 Rules: read-only (never post/react/change anything). If Discord redirects to `/login`, STOP and ask the user to log in themselves — never log in for them. Search is keyword-AND, not semantic: use few, specific words. Report every hit as channel + author + date + quoted snippet; if nothing is found say "no hits", never fill the gap from memory. Don't commit/push unless asked.
 
-**Method A — Playwright MCP** (if `mcp__playwright__*` tools exist; load via ToolSearch): open the server URL, click `div[role="combobox"][aria-label^="Search"]`, CLEAR it first (click → ControlOrMeta+a → Backspace; typing doesn't replace old text), type query, Enter, wait ~2.5 s, read `document.querySelector('[aria-label="Search Results"]').innerText` via browser_evaluate. Untested here — the MCP wasn't configured.
+**Method — Python Playwright scripts** (`scripts/discord_login.py`, `scripts/discord_search.py`). Verified in both Claude Code and Cursor ("FMODE" → 36 results). Everything lives in one fixed folder, `/tmp/discord-search`, shared by all sessions and tools and kept until `/tmp` is cleared (usually a reboot). Don't use a per-session scratchpad, it gets deleted and forces a reinstall + re-login.
 
-**Method B — Python Playwright scripts** (`scripts/discord_search.py`, `scripts/discord_login.py`; verified working, "FMODE" → 36 results). Set `S` to the session scratchpad (deleted when the session ends, so redo this each session):
 ```bash
+S=/tmp/discord-search
+# 1. Setup — only if $S/pwlib or $S/pwbrowsers is missing (~850 MB total)
 pip install --target $S/pwlib playwright        # pip --user is blocked by PEP 668, no venv available
-PYTHONPATH=$S/pwlib PLAYWRIGHT_BROWSERS_PATH=$S/pwbrowsers python3 -m playwright install chromium   # ~660 MB
-# one-time login: opens a visible Chromium on a fresh profile; the USER logs in (waits up to 10 min)
+PYTHONPATH=$S/pwlib PLAYWRIGHT_BROWSERS_PATH=$S/pwbrowsers python3 -m playwright install chromium
+# 2. Login check — opens a visible Chromium (needs the desktop display). Prints READY within seconds if
+#    the profile is already logged in; otherwise the USER logs in in that window (waits up to 10 min).
+#    Run it in the background and wait for READY / TIMEOUT; on TIMEOUT just relaunch.
 PLAYWRIGHT_BROWSERS_PATH=$S/pwbrowsers python3 -I scripts/discord_login.py $S/pwlib $S/discord-profile
-# search (headless=False, needs the desktop display; batches several queries into one file)
+# 3. Search — several queries per run, results written to $S/out.txt (~9 s per run)
 PLAYWRIGHT_BROWSERS_PATH=$S/pwbrowsers python3 -I scripts/discord_search.py $S/pwlib $S/discord-profile $S/out.txt "query1" "query2"
 ```
-Don't copy another session's profile (it holds login cookies; Chromium also locks a profile in use). If the login script times out before the user finishes, just relaunch it — a completed login persists in the profile.
+Skip step 2 if a search returns results — that already proves the login. Run only one login/search at a time: Chromium locks the profile while it's in use. Never copy the profile anywhere (it holds the user's login cookies).
+
+**Alternative — Playwright MCP** (only if `mcp__playwright__*` / browser tools exist in the session; untested, neither tool has had it configured): open the server URL, click `div[role="combobox"][aria-label^="Search"]`, CLEAR it first (click → ControlOrMeta+a → Backspace; typing doesn't replace old text), type query, Enter, wait ~2.5 s, read `document.querySelector('[aria-label="Search Results"]').innerText` via browser_evaluate.
